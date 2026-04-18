@@ -1,0 +1,2355 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QRAttend — Sistem Absensi Digital</title>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f0f4ff;
+    --surface: rgba(255,255,255,0.75);
+    --surface-solid: #ffffff;
+    --border: rgba(99,120,220,0.15);
+    --blue: #3b5bdb;
+    --blue-light: #4c6ef5;
+    --blue-dark: #2f4ac2;
+    --blue-glow: rgba(59,91,219,0.18);
+    --green: #2f9e44;
+    --green-bg: rgba(47,158,68,0.12);
+    --red: #e03131;
+    --red-bg: rgba(224,49,49,0.1);
+    --yellow: #e67700;
+    --yellow-bg: rgba(230,119,0,0.1);
+    --text: #1a1f36;
+    --text-muted: #6b7280;
+    --text-light: #9ca3af;
+    --shadow: 0 4px 24px rgba(59,91,219,0.08), 0 1px 4px rgba(0,0,0,0.04);
+    --shadow-lg: 0 12px 48px rgba(59,91,219,0.14), 0 4px 16px rgba(0,0,0,0.06);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content:'';
+    position:fixed;
+    top:-200px; left:-200px;
+    width:700px; height:700px;
+    background: radial-gradient(circle, rgba(59,91,219,0.12) 0%, transparent 70%);
+    pointer-events:none; z-index:0;
+  }
+  body::after {
+    content:'';
+    position:fixed;
+    bottom:-150px; right:-150px;
+    width:500px; height:500px;
+    background: radial-gradient(circle, rgba(59,91,219,0.08) 0%, transparent 70%);
+    pointer-events:none; z-index:0;
+  }
+
+  /* ===== PAGES ===== */
+  .page { display:none; min-height:100vh; position:relative; z-index:1; }
+  .page.active { display:flex; flex-direction:column; }
+
+  /* ===== AUTH PAGE ===== */
+  #auth-page {
+    align-items:center; justify-content:center;
+    padding:20px;
+  }
+
+  .auth-card {
+    background: var(--surface);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 48px 40px;
+    width: 100%; max-width: 440px;
+    box-shadow: var(--shadow-lg);
+    animation: slideUp 0.5s ease;
+  }
+
+  @keyframes slideUp {
+    from { opacity:0; transform:translateY(24px); }
+    to { opacity:1; transform:translateY(0); }
+  }
+
+  .auth-logo {
+    display:flex; align-items:center; gap:12px;
+    margin-bottom:32px;
+  }
+  .auth-logo-icon {
+    width:44px; height:44px;
+    background: linear-gradient(135deg, var(--blue), var(--blue-light));
+    border-radius:12px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:22px;
+    box-shadow: 0 4px 16px var(--blue-glow);
+  }
+  .auth-logo-text { font-size:18px; font-weight:700; color:var(--text); line-height:1.1; }
+  .auth-logo-text span { font-size:12px; font-weight:400; color:var(--text-muted); display:block; }
+
+  .auth-tabs {
+    display:flex; gap:4px;
+    background: rgba(59,91,219,0.07);
+    border-radius: var(--radius-sm);
+    padding:4px;
+    margin-bottom:28px;
+  }
+  .auth-tab {
+    flex:1; padding:10px;
+    border:none; background:transparent;
+    border-radius:8px; font-family:inherit;
+    font-size:14px; font-weight:600;
+    color:var(--text-muted); cursor:pointer;
+    transition:all 0.2s;
+  }
+  .auth-tab.active {
+    background:#fff;
+    color:var(--blue);
+    box-shadow: 0 2px 8px rgba(59,91,219,0.12);
+  }
+
+  .form-group { margin-bottom:18px; }
+  .form-label { font-size:13px; font-weight:600; color:var(--text-muted); margin-bottom:6px; display:block; }
+  .form-input {
+    width:100%; padding:12px 16px;
+    border: 1.5px solid var(--border);
+    border-radius:var(--radius-sm);
+    background: rgba(255,255,255,0.8);
+    font-family:inherit; font-size:14px; color:var(--text);
+    transition:all 0.2s; outline:none;
+  }
+  .form-input:focus {
+    border-color:var(--blue);
+    box-shadow: 0 0 0 3px var(--blue-glow);
+    background:#fff;
+  }
+
+  .role-selector {
+    display:grid; grid-template-columns:1fr 1fr;
+    gap:10px; margin-bottom:18px;
+  }
+  .role-option {
+    padding:14px 10px;
+    border: 1.5px solid var(--border);
+    border-radius:var(--radius-sm);
+    background: rgba(255,255,255,0.7);
+    cursor:pointer; text-align:center;
+    transition:all 0.2s;
+  }
+  .role-option.selected {
+    border-color:var(--blue);
+    background:rgba(59,91,219,0.06);
+    box-shadow: 0 0 0 3px var(--blue-glow);
+  }
+  .role-option .role-icon { font-size:24px; margin-bottom:6px; }
+  .role-option .role-label { font-size:12px; font-weight:600; color:var(--text-muted); }
+  .role-option.selected .role-label { color:var(--blue); }
+
+  .btn {
+    display:inline-flex; align-items:center; justify-content:center;
+    gap:8px; padding:13px 24px;
+    border:none; border-radius:var(--radius-sm);
+    font-family:inherit; font-size:14px; font-weight:600;
+    cursor:pointer; transition:all 0.2s; text-decoration:none;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--blue), var(--blue-light));
+    color:#fff; width:100%;
+    box-shadow: 0 4px 16px var(--blue-glow);
+  }
+  .btn-primary:hover { transform:translateY(-1px); box-shadow: 0 6px 20px var(--blue-glow); }
+  .btn-primary:active { transform:translateY(0); }
+  .btn-secondary {
+    background:rgba(59,91,219,0.08);
+    color:var(--blue); width:100%;
+  }
+  .btn-secondary:hover { background:rgba(59,91,219,0.14); }
+  .btn-danger { background:var(--red-bg); color:var(--red); }
+  .btn-sm { padding:8px 16px; font-size:13px; }
+  .btn-icon { width:36px; height:36px; padding:0; border-radius:8px; }
+
+  .auth-error {
+    background:var(--red-bg); border:1px solid rgba(224,49,49,0.2);
+    border-radius:8px; padding:10px 14px;
+    font-size:13px; color:var(--red);
+    margin-bottom:14px; display:none;
+  }
+
+  /* ===== ANTI-BOT PAGE ===== */
+  #antibot-page {
+    align-items:center; justify-content:center; padding:20px;
+  }
+  .antibot-card {
+    background: var(--surface);
+    backdrop-filter: blur(20px);
+    border: 1px solid var(--border);
+    border-radius:24px;
+    padding:48px 40px;
+    width:100%; max-width:400px;
+    text-align:center;
+    box-shadow: var(--shadow-lg);
+    animation: slideUp 0.4s ease;
+  }
+  .antibot-icon { font-size:56px; margin-bottom:20px; }
+  .antibot-title { font-size:22px; font-weight:800; margin-bottom:8px; }
+  .antibot-sub { font-size:14px; color:var(--text-muted); margin-bottom:32px; }
+
+  .antibot-progress-wrap {
+    background:rgba(59,91,219,0.08);
+    border-radius:50px; height:8px;
+    margin-bottom:12px; overflow:hidden;
+  }
+  .antibot-progress-bar {
+    height:100%;
+    background: linear-gradient(90deg, var(--blue), var(--blue-light));
+    border-radius:50px;
+    transition: width 0.3s ease;
+  }
+  .antibot-count { font-size:13px; color:var(--text-muted); margin-bottom:28px; }
+  .antibot-count span { font-weight:700; color:var(--blue); }
+
+  .antibot-btn {
+    width:120px; height:120px;
+    border-radius:50%;
+    background: linear-gradient(135deg, var(--blue), var(--blue-light));
+    border:none; cursor:pointer;
+    font-size:40px;
+    box-shadow: 0 8px 32px var(--blue-glow);
+    transition: all 0.1s;
+    position:relative; overflow:hidden;
+  }
+  .antibot-btn:active { transform:scale(0.94); }
+  .antibot-btn::after {
+    content:'';
+    position:absolute; top:50%; left:50%;
+    width:0; height:0;
+    background:rgba(255,255,255,0.3);
+    border-radius:50%;
+    transform:translate(-50%,-50%);
+    transition: width 0.3s, height 0.3s, opacity 0.3s;
+    opacity:0;
+  }
+  .antibot-btn.ripple::after {
+    width:200px; height:200px; opacity:0;
+  }
+
+  /* ===== MAIN APP ===== */
+  #app-page { flex-direction:column; }
+
+  .topbar {
+    background: var(--surface);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+    padding:0 20px;
+    height:64px;
+    display:flex; align-items:center; justify-content:space-between;
+    position:sticky; top:0; z-index:100;
+    box-shadow: 0 1px 16px rgba(59,91,219,0.06);
+  }
+  .topbar-logo { display:flex; align-items:center; gap:10px; }
+  .topbar-logo-icon {
+    width:36px; height:36px;
+    background: linear-gradient(135deg, var(--blue), var(--blue-light));
+    border-radius:10px; display:flex; align-items:center; justify-content:center;
+    font-size:18px;
+  }
+  .topbar-logo-text { font-size:15px; font-weight:700; }
+
+  .topbar-right { display:flex; align-items:center; gap:12px; }
+  .topbar-user {
+    display:flex; align-items:center; gap:8px;
+    padding:6px 12px; border-radius:50px;
+    background:rgba(59,91,219,0.07);
+  }
+  .topbar-avatar {
+    width:28px; height:28px; border-radius:50%;
+    background: linear-gradient(135deg, var(--blue), var(--blue-light));
+    display:flex; align-items:center; justify-content:center;
+    font-size:12px; color:#fff; font-weight:700;
+  }
+  .topbar-username { font-size:13px; font-weight:600; }
+  .topbar-role {
+    font-size:10px; font-weight:600; padding:2px 8px;
+    border-radius:50px;
+    background:var(--blue-glow); color:var(--blue);
+  }
+  .topbar-logout {
+    background:none; border:none; cursor:pointer;
+    color:var(--text-muted); font-size:18px; padding:4px;
+    border-radius:6px; transition:color 0.2s;
+  }
+  .topbar-logout:hover { color:var(--red); }
+
+  /* ===== LAYOUT ===== */
+  .app-layout {
+    display:flex; flex:1;
+    max-width:1200px; margin:0 auto; width:100%;
+    padding:24px 20px;
+    gap:24px;
+  }
+
+  /* ===== SIDEBAR ===== */
+  .sidebar {
+    width:240px; flex-shrink:0;
+  }
+  .sidebar-nav {
+    background: var(--surface);
+    backdrop-filter: blur(16px);
+    border: 1px solid var(--border);
+    border-radius:var(--radius);
+    padding:12px;
+    box-shadow: var(--shadow);
+    position:sticky; top:88px;
+  }
+  .nav-section { margin-bottom:4px; }
+  .nav-label {
+    font-size:10px; font-weight:700; color:var(--text-light);
+    text-transform:uppercase; letter-spacing:0.08em;
+    padding:8px 12px 4px;
+  }
+  .nav-item {
+    display:flex; align-items:center; gap:10px;
+    padding:10px 12px; border-radius:10px;
+    cursor:pointer; transition:all 0.18s;
+    font-size:13px; font-weight:500; color:var(--text-muted);
+    border:none; background:none; width:100%; text-align:left;
+  }
+  .nav-item:hover { background:rgba(59,91,219,0.06); color:var(--text); }
+  .nav-item.active { background:rgba(59,91,219,0.1); color:var(--blue); font-weight:600; }
+  .nav-item .nav-icon { font-size:16px; width:20px; text-align:center; }
+  .nav-divider { height:1px; background:var(--border); margin:8px 0; }
+
+  /* ===== CONTENT ===== */
+  .content { flex:1; min-width:0; }
+  .section { display:none; }
+  .section.active { display:block; animation: fadeIn 0.3s ease; }
+
+  @keyframes fadeIn {
+    from { opacity:0; transform:translateY(8px); }
+    to { opacity:1; transform:translateY(0); }
+  }
+
+  .section-header { margin-bottom:24px; }
+  .section-title { font-size:22px; font-weight:800; }
+  .section-sub { font-size:14px; color:var(--text-muted); margin-top:4px; }
+
+  .card {
+    background: var(--surface);
+    backdrop-filter: blur(16px);
+    border: 1px solid var(--border);
+    border-radius:var(--radius);
+    padding:24px;
+    box-shadow: var(--shadow);
+    margin-bottom:20px;
+  }
+  .card-title {
+    font-size:15px; font-weight:700;
+    margin-bottom:18px; display:flex; align-items:center; gap:8px;
+  }
+  .card-title span { font-size:18px; }
+
+  .grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+
+  /* ===== STATS ===== */
+  .stat-card {
+    padding:20px;
+    border-radius:var(--radius);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    backdrop-filter: blur(12px);
+  }
+  .stat-card.green { border-color:rgba(47,158,68,0.25); background:rgba(47,158,68,0.05); }
+  .stat-card.red { border-color:rgba(224,49,49,0.2); background:rgba(224,49,49,0.04); }
+  .stat-card.yellow { border-color:rgba(230,119,0,0.25); background:rgba(230,119,0,0.05); }
+  .stat-num { font-size:32px; font-weight:800; }
+  .stat-num.green { color:var(--green); }
+  .stat-num.red { color:var(--red); }
+  .stat-num.yellow { color:var(--yellow); }
+  .stat-label { font-size:12px; color:var(--text-muted); font-weight:500; margin-top:4px; }
+
+  /* ===== ATTENDANCE TABLE ===== */
+  .attend-table { width:100%; border-collapse:collapse; font-size:13px; }
+  .attend-table th {
+    text-align:left; padding:10px 14px;
+    font-size:11px; font-weight:700; color:var(--text-muted);
+    text-transform:uppercase; letter-spacing:0.06em;
+    border-bottom: 1px solid var(--border);
+  }
+  .attend-table td { padding:12px 14px; border-bottom: 1px solid rgba(99,120,220,0.06); }
+  .attend-table tr:last-child td { border-bottom:none; }
+  .attend-table tr:hover td { background:rgba(59,91,219,0.03); }
+
+  .badge {
+    display:inline-flex; align-items:center; gap:5px;
+    padding:3px 10px; border-radius:50px;
+    font-size:11px; font-weight:600;
+  }
+  .badge-green { background:var(--green-bg); color:var(--green); }
+  .badge-red { background:var(--red-bg); color:var(--red); }
+  .badge-yellow { background:var(--yellow-bg); color:var(--yellow); }
+  .badge-blue { background:var(--blue-glow); color:var(--blue); }
+  .badge::before { content:'●'; font-size:7px; }
+
+  /* ===== QR ===== */
+  .qr-wrap {
+    display:flex; flex-direction:column; align-items:center;
+    gap:20px; padding:20px 0;
+  }
+  #qr-canvas-container {
+    padding:16px; background:#fff; border-radius:16px;
+    box-shadow: 0 4px 24px rgba(59,91,219,0.12);
+  }
+  .qr-info {
+    text-align:center;
+    padding:16px 24px;
+    background:rgba(59,91,219,0.06);
+    border-radius:12px; width:100%;
+  }
+  .qr-timer {
+    font-size:28px; font-weight:800; color:var(--blue);
+    font-variant-numeric: tabular-nums;
+  }
+  .qr-timer.urgent { color:var(--red); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.6} }
+
+  /* ===== SCANNER ===== */
+  .scanner-wrap {
+    position:relative; border-radius:16px; overflow:hidden;
+    background:#000; aspect-ratio:1;
+    max-width:320px; margin:0 auto;
+  }
+  #scanner-video { width:100%; height:100%; object-fit:cover; display:block; }
+  .scanner-overlay {
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    pointer-events:none;
+  }
+  .scanner-frame {
+    width:180px; height:180px; position:relative;
+  }
+  .scanner-frame::before, .scanner-frame::after,
+  .scanner-corner-bl, .scanner-corner-br {
+    content:''; position:absolute;
+    width:30px; height:30px;
+    border-color:#fff; border-style:solid;
+  }
+  .scanner-frame::before { top:0; left:0; border-width:3px 0 0 3px; border-radius:4px 0 0 0; }
+  .scanner-frame::after { top:0; right:0; border-width:3px 3px 0 0; border-radius:0 4px 0 0; }
+  .scanner-corner-bl { bottom:0; left:0; border-width:0 0 3px 3px; border-radius:0 0 0 4px; }
+  .scanner-corner-br { bottom:0; right:0; border-width:0 3px 3px 0; border-radius:0 0 4px 0; }
+  .scanner-line {
+    position:absolute; left:10px; right:10px; top:50%;
+    height:2px; background:rgba(59,91,219,0.7);
+    animation: scanLine 2s infinite;
+  }
+  @keyframes scanLine {
+    0%,100% { top:20%; }
+    50% { top:80%; }
+  }
+
+  .scan-result {
+    padding:16px; border-radius:12px;
+    text-align:center; margin-top:16px;
+    display:none;
+  }
+  .scan-result.success { background:var(--green-bg); color:var(--green); display:block; }
+  .scan-result.error { background:var(--red-bg); color:var(--red); display:block; }
+  .scan-result-icon { font-size:36px; margin-bottom:8px; }
+  .scan-result-msg { font-size:14px; font-weight:600; }
+
+  /* ===== FORM ===== */
+  .form-row { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .form-textarea {
+    width:100%; padding:12px 16px;
+    border: 1.5px solid var(--border);
+    border-radius:var(--radius-sm);
+    background: rgba(255,255,255,0.8);
+    font-family:inherit; font-size:14px; color:var(--text);
+    resize:vertical; min-height:100px;
+    outline:none; transition:all 0.2s;
+  }
+  .form-textarea:focus {
+    border-color:var(--blue);
+    box-shadow: 0 0 0 3px var(--blue-glow);
+  }
+  .form-select {
+    width:100%; padding:12px 16px;
+    border: 1.5px solid var(--border);
+    border-radius:var(--radius-sm);
+    background: rgba(255,255,255,0.8);
+    font-family:inherit; font-size:14px; color:var(--text);
+    outline:none; cursor:pointer; transition:all 0.2s;
+    appearance:none;
+  }
+  .form-select:focus { border-color:var(--blue); box-shadow: 0 0 0 3px var(--blue-glow); }
+
+  .success-msg {
+    background:var(--green-bg); border:1px solid rgba(47,158,68,0.2);
+    border-radius:8px; padding:10px 14px;
+    font-size:13px; color:var(--green);
+    margin-top:12px; display:none;
+  }
+
+  /* ===== KEY BOX ===== */
+  .key-box {
+    background: linear-gradient(135deg, rgba(59,91,219,0.08), rgba(76,110,245,0.05));
+    border: 1.5px solid rgba(59,91,219,0.2);
+    border-radius:12px; padding:20px;
+    display:flex; align-items:center; gap:16px;
+  }
+  .key-val {
+    flex:1; font-size:20px; font-weight:800;
+    letter-spacing:3px; color:var(--blue);
+    font-family: monospace;
+  }
+
+  /* ===== LIST ITEMS ===== */
+  .list-item {
+    display:flex; align-items:center; gap:14px;
+    padding:14px 16px;
+    border-radius:12px;
+    border: 1px solid var(--border);
+    margin-bottom:10px;
+    background:rgba(255,255,255,0.6);
+    transition:all 0.18s;
+  }
+  .list-item:hover { border-color:rgba(59,91,219,0.25); background:#fff; }
+  .list-item-icon {
+    width:40px; height:40px; border-radius:10px;
+    background: linear-gradient(135deg, rgba(59,91,219,0.1), rgba(76,110,245,0.08));
+    display:flex; align-items:center; justify-content:center;
+    font-size:20px; flex-shrink:0;
+  }
+  .list-item-body { flex:1; }
+  .list-item-title { font-size:14px; font-weight:600; }
+  .list-item-sub { font-size:12px; color:var(--text-muted); margin-top:2px; }
+  .list-item-actions { display:flex; gap:6px; }
+
+  /* ===== PROFILE ===== */
+  .profile-hero {
+    display:flex; flex-direction:column; align-items:center;
+    padding:32px 0 24px; text-align:center;
+  }
+  .profile-avatar-big {
+    width:80px; height:80px; border-radius:50%;
+    background: linear-gradient(135deg, var(--blue), var(--blue-light));
+    display:flex; align-items:center; justify-content:center;
+    font-size:32px; color:#fff; font-weight:800;
+    margin-bottom:16px;
+    box-shadow: 0 8px 24px var(--blue-glow);
+  }
+  .profile-name { font-size:20px; font-weight:800; }
+  .profile-id { font-size:13px; color:var(--text-muted); margin-top:4px; font-family:monospace; }
+  .profile-role { margin-top:8px; }
+
+  /* ===== MOBILE NAV ===== */
+  .mobile-nav {
+    display:none;
+    position:fixed; bottom:0; left:0; right:0;
+    background: rgba(255,255,255,0.92);
+    backdrop-filter: blur(20px);
+    border-top: 1px solid var(--border);
+    padding:8px 0 max(8px, env(safe-area-inset-bottom));
+    z-index:200;
+    box-shadow: 0 -4px 20px rgba(59,91,219,0.08);
+  }
+  .mobile-nav-inner {
+    display:flex; justify-content:space-around; align-items:center;
+  }
+  .mobile-nav-item {
+    display:flex; flex-direction:column; align-items:center; gap:3px;
+    padding:6px 12px; border-radius:12px;
+    cursor:pointer; transition:all 0.2s;
+    border:none; background:none; color:var(--text-muted);
+    font-family:inherit;
+  }
+  .mobile-nav-item.active { color:var(--blue); }
+  .mobile-nav-item .mn-icon { font-size:20px; }
+  .mobile-nav-item .mn-label { font-size:10px; font-weight:600; }
+
+  /* ===== EMPTY STATE ===== */
+  .empty {
+    text-align:center; padding:48px 20px;
+    color:var(--text-muted);
+  }
+  .empty-icon { font-size:48px; margin-bottom:12px; }
+  .empty-text { font-size:14px; font-weight:500; }
+
+  /* ===== LOADING ===== */
+  .loading-spinner {
+    width:32px; height:32px;
+    border:3px solid var(--border);
+    border-top-color:var(--blue);
+    border-radius:50%;
+    animation: spin 0.8s linear infinite;
+    margin:0 auto;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* ===== MODAL ===== */
+  .modal-overlay {
+    display:none; position:fixed; inset:0;
+    background:rgba(15,20,50,0.5);
+    backdrop-filter:blur(6px);
+    z-index:300; align-items:center; justify-content:center;
+    padding:20px;
+  }
+  .modal-overlay.open { display:flex; }
+  .modal {
+    background:#fff; border-radius:20px;
+    padding:32px; width:100%; max-width:480px;
+    box-shadow: var(--shadow-lg);
+    animation: slideUp 0.3s ease;
+  }
+  .modal-title { font-size:18px; font-weight:700; margin-bottom:20px; }
+  .modal-footer { display:flex; gap:10px; margin-top:24px; justify-content:flex-end; }
+
+  /* ===== REPORT ===== */
+  .export-btn {
+    display:inline-flex; align-items:center; gap:8px;
+    padding:10px 20px; border-radius:var(--radius-sm);
+    background: linear-gradient(135deg, var(--blue), var(--blue-light));
+    color:#fff; border:none; font-family:inherit;
+    font-size:13px; font-weight:600; cursor:pointer;
+    box-shadow: 0 4px 12px var(--blue-glow);
+    transition:all 0.2s;
+  }
+  .export-btn:hover { transform:translateY(-1px); }
+
+  /* ===== TOAST ===== */
+  .toast-container {
+    position:fixed; top:80px; right:20px;
+    z-index:500; display:flex; flex-direction:column; gap:8px;
+  }
+  .toast {
+    background:#fff; border:1px solid var(--border);
+    border-radius:12px; padding:12px 16px;
+    font-size:13px; font-weight:500;
+    box-shadow: var(--shadow-lg);
+    min-width:240px; max-width:320px;
+    display:flex; align-items:center; gap:10px;
+    animation: toastIn 0.3s ease;
+  }
+  @keyframes toastIn {
+    from { opacity:0; transform:translateX(20px); }
+    to { opacity:1; transform:translateX(0); }
+  }
+  .toast.success { border-left:3px solid var(--green); }
+  .toast.error { border-left:3px solid var(--red); }
+  .toast.info { border-left:3px solid var(--blue); }
+
+
+  /* ===== TOGGLE SWITCH ===== */
+  .toggle-wrap { display:inline-flex; align-items:center; }
+  .toggle-track {
+    width:44px; height:24px; border-radius:50px;
+    background: rgba(99,120,220,0.2);
+    position:relative; cursor:pointer;
+    transition: background 0.25s;
+    flex-shrink:0;
+  }
+  .toggle-track.on { background: var(--blue); }
+  .toggle-thumb {
+    position:absolute; top:3px; left:3px;
+    width:18px; height:18px; border-radius:50%;
+    background:#fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    transition: transform 0.25s;
+  }
+  .toggle-track.on .toggle-thumb { transform:translateX(20px); }
+
+  /* ===== WATERMARK ===== */
+  .watermark {
+    position:fixed; bottom:16px; right:16px;
+    z-index:999; pointer-events:none;
+    display:flex; align-items:center; gap:6px;
+    opacity:0.28;
+    transition: opacity 0.3s;
+  }
+  .watermark:hover { opacity:0.55; pointer-events:auto; }
+  .watermark-icon {
+    width:22px; height:22px; border-radius:6px;
+    background: linear-gradient(135deg, #3b5bdb, #4c6ef5);
+    display:flex; align-items:center; justify-content:center;
+    font-size:11px; color:#fff;
+  }
+  .watermark-text {
+    font-size:9.5px; font-weight:500;
+    color:#1a1f36; line-height:1.35;
+    letter-spacing:0.01em;
+  }
+  .watermark-text strong { font-weight:700; display:block; font-size:10px; }
+
+  @media (max-width:768px) {
+    .watermark { bottom:72px; }
+  }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width:768px) {
+    .sidebar { display:none; }
+    .mobile-nav { display:block; }
+    .app-layout { padding:16px 16px 80px; }
+    .grid-2, .grid-3 { grid-template-columns:1fr; }
+    .form-row { grid-template-columns:1fr; }
+    .auth-card { padding:32px 24px; }
+    .antibot-card { padding:36px 24px; }
+  }
+
+  /* ===== INPUT GROUP ===== */
+  .input-group { display:flex; gap:8px; }
+  .input-group .form-input { flex:1; }
+
+  /* ===== TAG ===== */
+  .tag {
+    display:inline-block; padding:3px 10px;
+    border-radius:50px; font-size:11px; font-weight:600;
+    background:rgba(59,91,219,0.08); color:var(--blue);
+  }
+
+  /* REALTIME dot */
+  .live-dot {
+    width:8px; height:8px; border-radius:50%;
+    background:var(--green);
+    animation:livePulse 2s infinite;
+    display:inline-block;
+  }
+  @keyframes livePulse {
+    0%,100%{box-shadow:0 0 0 0 rgba(47,158,68,0.5)}
+    50%{box-shadow:0 0 0 6px rgba(47,158,68,0)}
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== AUTH PAGE ===== -->
+<div class="page active" id="auth-page">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <div class="auth-logo-icon">🎯</div>
+      <div class="auth-logo-text">
+        QRAttend
+        <span>Realtime Attendance System</span>
+      </div>
+    </div>
+
+    <div class="auth-tabs">
+      <button class="auth-tab active" onclick="switchAuthTab('signin')">Sign In</button>
+      <button class="auth-tab" onclick="switchAuthTab('signup')">Sign Up</button>
+    </div>
+
+    <div id="auth-error" class="auth-error"></div>
+
+    <!-- Sign In -->
+    <div id="signin-form">
+      <div class="form-group">
+        <label class="form-label">Email</label>
+        <input type="email" class="form-input" id="si-email" placeholder="nama@email.com">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" class="form-input" id="si-pass" placeholder="••••••••">
+      </div>
+      <button class="btn btn-primary" onclick="signIn()">
+        <span>🔑</span> Masuk
+      </button>
+    </div>
+
+    <!-- Sign Up -->
+    <div id="signup-form" style="display:none">
+      <div class="form-group">
+        <label class="form-label">Nama Lengkap</label>
+        <input type="text" class="form-input" id="su-name" placeholder="Nama lengkap kamu">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Email <span style="font-size:11px;color:var(--text-light);font-weight:400">(opsional)</span></label>
+        <input type="email" class="form-input" id="su-email" placeholder="nama@email.com (opsional)">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" class="form-input" id="su-pass" placeholder="Min. 6 karakter">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Role</label>
+        <div class="role-selector">
+          <div class="role-option selected" onclick="selectRole('admin')" id="role-admin">
+            <div class="role-icon">👨‍🏫</div>
+            <div class="role-label">Admin / Guru</div>
+          </div>
+          <div class="role-option" onclick="selectRole('student')" id="role-student">
+            <div class="role-icon">🎓</div>
+            <div class="role-label">Siswa</div>
+          </div>
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="signUp()">
+        <span>✨</span> Daftar Sekarang
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== ANTI-BOT PAGE ===== -->
+<div class="page" id="antibot-page">
+  <div class="antibot-card">
+    <div class="antibot-icon">🤖</div>
+    <div class="antibot-title">Verifikasi Kamu Bukan Bot</div>
+    <div class="antibot-sub">Klik tombol di bawah sebanyak <strong>12x</strong> untuk masuk ke sistem</div>
+
+    <div class="antibot-progress-wrap">
+      <div class="antibot-progress-bar" id="ab-bar" style="width:0%"></div>
+    </div>
+    <div class="antibot-count">Progress: <span id="ab-count">0</span>/12</div>
+
+    <button class="antibot-btn" id="ab-btn" onclick="antiBotClick()">🛡️</button>
+  </div>
+</div>
+
+<!-- ===== MAIN APP ===== -->
+<div class="page" id="app-page">
+  <!-- Topbar -->
+  <div class="topbar">
+    <div class="topbar-logo">
+      <div class="topbar-logo-icon">🎯</div>
+      <div class="topbar-logo-text">QR<span style="color:var(--blue)">Attend</span></div>
+    </div>
+    <div class="topbar-right">
+      <div class="topbar-user">
+        <div class="topbar-avatar" id="tb-avatar">A</div>
+        <div>
+          <div class="topbar-username" id="tb-name">User</div>
+        </div>
+        <div class="topbar-role" id="tb-role">Admin</div>
+      </div>
+      <button class="topbar-logout" onclick="logout()" title="Logout">🚪</button>
+    </div>
+  </div>
+
+  <!-- Layout -->
+  <div class="app-layout">
+
+    <!-- Sidebar (Desktop) -->
+    <div class="sidebar">
+      <div class="sidebar-nav" id="sidebar-nav">
+        <!-- filled by JS -->
+      </div>
+    </div>
+
+    <!-- Content -->
+    <div class="content" id="main-content">
+
+      <!-- ===== ADMIN SECTIONS ===== -->
+
+      <!-- Dashboard -->
+      <div class="section active" id="s-dashboard">
+        <div class="section-header">
+          <div class="section-title">Dashboard</div>
+          <div class="section-sub">Selamat datang! Pantau kehadiran secara realtime</div>
+        </div>
+        <div class="grid-3" id="dashboard-stats">
+          <div class="stat-card green">
+            <div class="stat-num green" id="stat-hadir">0</div>
+            <div class="stat-label">✅ Hadir</div>
+          </div>
+          <div class="stat-card red">
+            <div class="stat-num red" id="stat-absent">0</div>
+            <div class="stat-label">❌ Tidak Hadir</div>
+          </div>
+          <div class="stat-card yellow">
+            <div class="stat-num yellow" id="stat-late">0</div>
+            <div class="stat-label">⏰ Terlambat</div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:20px">
+          <div class="card-title"><span>📡</span> Live Attendance <span class="live-dot" style="margin-left:4px"></span></div>
+          <div id="live-attendance-list">
+            <div class="empty"><div class="empty-icon">📋</div><div class="empty-text">Belum ada data absensi</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Create School -->
+      <div class="section" id="s-createschool">
+        <div class="section-header">
+          <div class="section-title">🏫 Buat Sekolah</div>
+          <div class="section-sub">Tambahkan dan kelola sekolah kamu</div>
+        </div>
+        <div class="card">
+          <div class="form-group">
+            <label class="form-label">Nama Sekolah</label>
+            <input type="text" class="form-input" id="school-name" placeholder="Contoh: SMA Negeri 1 Jakarta">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Deskripsi</label>
+            <textarea class="form-textarea" id="school-desc" placeholder="Tulis deskripsi singkat sekolah..."></textarea>
+          </div>
+          <div class="form-group" style="display:flex;align-items:center;gap:12px;padding:14px 16px;background:rgba(59,91,219,0.04);border-radius:var(--radius-sm);border:1.5px solid var(--border)">
+            <div class="toggle-track" id="publish-track" onclick="togglePublish()">
+              <div class="toggle-thumb"></div>
+            </div>
+            <div>
+              <div style="font-size:13px;font-weight:600">Publikasikan Sekolah</div>
+              <div style="font-size:12px;color:var(--text-muted)" id="publish-label">Nonaktif — siswa tidak dapat menemukan sekolah ini</div>
+            </div>
+          </div>
+          <button class="btn btn-primary" style="max-width:200px;margin-top:4px" onclick="createSchool()">
+            <span>🏫</span> Buat Sekolah
+          </button>
+          <div class="success-msg" id="school-success">✅ Sekolah berhasil dibuat!</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>🏫</span> Sekolah Saya</div>
+          <div id="my-schools-list">
+            <div class="empty"><div class="empty-icon">🏫</div><div class="empty-text">Belum ada sekolah</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Create Class -->
+      <div class="section" id="s-createclass">
+        <div class="section-header">
+          <div class="section-title">🏢 Buat Kelas</div>
+          <div class="section-sub">Tambah kelas dan assign ke sekolah</div>
+        </div>
+        <div class="card">
+          <div class="form-group">
+            <label class="form-label">Pilih Sekolah</label>
+            <select class="form-select" id="class-school-select">
+              <option value="">-- Pilih Sekolah --</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Nama Kelas</label>
+            <input type="text" class="form-input" id="class-name" placeholder="Contoh: X-A, XI IPA 2">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Mata Pelajaran (Opsional)</label>
+            <input type="text" class="form-input" id="class-subject" placeholder="Contoh: Matematika">
+          </div>
+          <button class="btn btn-primary" style="max-width:200px" onclick="createClass()">
+            <span>🏢</span> Buat Kelas
+          </button>
+          <div class="success-msg" id="class-success">✅ Kelas berhasil dibuat!</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>🏢</span> Kelas Saya</div>
+          <div id="my-classes-list">
+            <div class="empty"><div class="empty-icon">🏢</div><div class="empty-text">Belum ada kelas</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Manage Students -->
+      <div class="section" id="s-students">
+        <div class="section-header">
+          <div class="section-title">👥 Kelola Siswa</div>
+          <div class="section-sub">Tambah dan kelola data siswa</div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>➕</span> Tambah Siswa</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Nama Siswa</label>
+              <input type="text" class="form-input" id="stu-name" placeholder="Nama lengkap">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Pilih Kelas</label>
+              <select class="form-select" id="stu-class-select">
+                <option value="">-- Pilih Kelas --</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-primary" style="max-width:200px" onclick="addStudent()">
+            <span>➕</span> Tambah Siswa
+          </button>
+          <div class="success-msg" id="student-success"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>👥</span> Daftar Siswa</div>
+          <div id="students-list">
+            <div class="empty"><div class="empty-icon">👥</div><div class="empty-text">Belum ada siswa</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- QR Generator -->
+      <div class="section" id="s-qrgen">
+        <div class="section-header">
+          <div class="section-title">📷 Generate QR Absensi</div>
+          <div class="section-sub">Buat QR code untuk sesi absensi (valid 10 menit)</div>
+        </div>
+        <div class="card">
+          <div class="form-group">
+            <label class="form-label">Pilih Kelas</label>
+            <select class="form-select" id="qr-class-select">
+              <option value="">-- Pilih Kelas --</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" style="max-width:220px" onclick="generateQR()">
+            <span>📷</span> Generate QR Session
+          </button>
+        </div>
+
+        <div class="card" id="qr-display" style="display:none">
+          <div class="card-title"><span>🎯</span> QR Code Absensi Aktif</div>
+          <div class="qr-wrap">
+            <div id="qr-canvas-container"></div>
+            <div class="qr-info">
+              <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">⏱ Sisa Waktu</div>
+              <div class="qr-timer" id="qr-countdown">10:00</div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:8px" id="qr-session-info"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- School Key -->
+      <div class="section" id="s-schoolkey">
+        <div class="section-header">
+          <div class="section-title">🔗 School Access Key</div>
+          <div class="section-sub">Generate kunci untuk siswa bergabung ke sekolah</div>
+        </div>
+        <div class="card">
+          <div class="form-group">
+            <label class="form-label">Pilih Sekolah</label>
+            <select class="form-select" id="key-school-select">
+              <option value="">-- Pilih Sekolah --</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" style="max-width:220px" onclick="generateSchoolKey()">
+            <span>🔑</span> Generate Key
+          </button>
+        </div>
+
+        <div class="card" id="key-display" style="display:none">
+          <div class="card-title"><span>🔑</span> Access Key</div>
+          <div class="key-box">
+            <div class="key-val" id="key-value">------</div>
+            <button class="btn btn-secondary btn-sm" onclick="copyKey()">📋 Copy</button>
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:12px">⚠️ Bagikan key ini kepada siswa untuk bergabung ke sekolah</div>
+        </div>
+      </div>
+
+      <!-- Attendance Report -->
+      <div class="section" id="s-report">
+        <div class="section-header">
+          <div class="section-title">📊 Laporan Absensi</div>
+          <div class="section-sub">Lihat dan export data kehadiran</div>
+        </div>
+        <div class="card">
+          <div class="form-group">
+            <label class="form-label">Filter Kelas</label>
+            <select class="form-select" id="report-class-select">
+              <option value="">-- Semua Kelas --</option>
+            </select>
+          </div>
+          <button class="export-btn" onclick="exportCSV()">📥 Export CSV</button>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>📊</span> Data Kehadiran</div>
+          <div style="overflow-x:auto">
+            <table class="attend-table">
+              <thead>
+                <tr>
+                  <th>Nama</th>
+                  <th>Kelas</th>
+                  <th>Tanggal</th>
+                  <th>Waktu</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="report-tbody">
+                <tr><td colspan="5"><div class="empty"><div class="empty-icon">📊</div><div class="empty-text">Belum ada data</div></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bug Report -->
+      <div class="section" id="s-bugreport">
+        <div class="section-header">
+          <div class="section-title">🐛 Bug Report</div>
+          <div class="section-sub">Laporkan masalah ke tim developer</div>
+        </div>
+        <div class="card">
+          <div class="form-group">
+            <label class="form-label">Judul Bug</label>
+            <input type="text" class="form-input" id="bug-title" placeholder="Ringkasan masalah">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Deskripsi Detail</label>
+            <textarea class="form-textarea" id="bug-desc" placeholder="Jelaskan bug yang kamu temukan..."></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Discord Webhook URL (Opsional)</label>
+            <input type="text" class="form-input" id="bug-webhook" placeholder="https://discord.com/api/webhooks/...">
+          </div>
+          <button class="btn btn-primary" style="max-width:200px" onclick="sendBugReport()">
+            <span>📨</span> Kirim Laporan
+          </button>
+          <div class="success-msg" id="bug-success">✅ Laporan terkirim!</div>
+        </div>
+      </div>
+
+      <!-- ===== STUDENT SECTIONS ===== -->
+
+      <!-- Student Home -->
+      <div class="section" id="s-home">
+        <div class="section-header">
+          <div class="section-title">🏠 Beranda</div>
+          <div class="section-sub">Selamat datang di QR Attendance</div>
+        </div>
+        <div id="stu-profile-card" class="card">
+          <div class="profile-hero">
+            <div class="profile-avatar-big" id="stu-av">S</div>
+            <div class="profile-name" id="stu-pname">Loading...</div>
+            <div class="profile-id" id="stu-pid">ID: ---</div>
+            <div class="profile-role"><span class="badge badge-blue">🎓 Siswa</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>📅</span> Riwayat Absensi Terakhir</div>
+          <div id="stu-recent-attendance">
+            <div class="empty"><div class="empty-icon">📋</div><div class="empty-text">Belum ada riwayat</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Search School -->
+      <div class="section" id="s-searchschool">
+        <div class="section-header">
+          <div class="section-title">🔍 Cari Sekolah</div>
+          <div class="section-sub">Temukan sekolah dan bergabung</div>
+        </div>
+        <div class="card">
+          <div class="input-group">
+            <input type="text" class="form-input" id="search-school-input" placeholder="Cari nama sekolah...">
+            <button class="btn btn-primary" style="white-space:nowrap" onclick="searchSchool()">🔍 Cari</button>
+          </div>
+        </div>
+        <div id="search-results">
+          <div class="empty"><div class="empty-icon">🏫</div><div class="empty-text">Masukkan nama sekolah untuk mencari</div></div>
+        </div>
+      </div>
+
+      <!-- Join School -->
+      <div class="section" id="s-joinschool">
+        <div class="section-header">
+          <div class="section-title">🔑 Join Sekolah</div>
+          <div class="section-sub">Masukkan kode akses sekolah</div>
+        </div>
+        <div class="card">
+          <div class="form-group">
+            <label class="form-label">School Access Key</label>
+            <input type="text" class="form-input" id="join-key-input" placeholder="Masukkan 6 digit key" maxlength="6" style="font-size:24px;font-weight:800;letter-spacing:6px;text-align:center;font-family:monospace">
+          </div>
+          <button class="btn btn-primary" style="max-width:200px" onclick="joinSchool()">
+            <span>🚀</span> Bergabung
+          </button>
+          <div class="success-msg" id="join-success"></div>
+          <div class="auth-error" id="join-error" style="margin-top:12px"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>🏫</span> Sekolahku</div>
+          <div id="my-joined-schools">
+            <div class="empty"><div class="empty-icon">🏫</div><div class="empty-text">Belum bergabung sekolah apapun</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Class List -->
+      <div class="section" id="s-classlist">
+        <div class="section-header">
+          <div class="section-title">🏢 Daftar Kelas</div>
+          <div class="section-sub">Pilih kelas untuk absensi</div>
+        </div>
+        <div id="student-classes-list">
+          <div class="empty"><div class="empty-icon">🏢</div><div class="empty-text">Bergabung ke sekolah terlebih dahulu</div></div>
+        </div>
+      </div>
+
+      <!-- Scan QR -->
+      <div class="section" id="s-scan">
+        <div class="section-header">
+          <div class="section-title">📷 Scan QR Absensi</div>
+          <div class="section-sub">Arahkan kamera ke QR dari guru</div>
+        </div>
+        <div class="card">
+          <div class="scanner-wrap">
+            <video id="scanner-video" autoplay playsinline></video>
+            <div class="scanner-overlay">
+              <div class="scanner-frame">
+                <div class="scanner-corner-bl"></div>
+                <div class="scanner-corner-br"></div>
+                <div class="scanner-line"></div>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:16px">
+            <button class="btn btn-primary" onclick="startScanner()">📷 Buka Kamera</button>
+            <button class="btn btn-secondary" onclick="stopScanner()">⏹ Stop</button>
+          </div>
+          <div class="scan-result" id="scan-result">
+            <div class="scan-result-icon" id="scan-icon">✅</div>
+            <div class="scan-result-msg" id="scan-msg">Absensi berhasil!</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Personal QR -->
+      <div class="section" id="s-personalqr">
+        <div class="section-header">
+          <div class="section-title">🔁 QR Siswa</div>
+          <div class="section-sub">QR code identitas siswa</div>
+        </div>
+        <div class="card">
+          <div class="qr-wrap">
+            <div id="personal-qr-container" style="padding:16px;background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(59,91,219,0.12)"></div>
+            <div class="qr-info">
+              <div style="font-size:13px;font-weight:600" id="personal-qr-id">Loading...</div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:4px">Tunjukkan QR ini ke guru</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Student Profile -->
+      <div class="section" id="s-profile">
+        <div class="section-header">
+          <div class="section-title">👤 Profil Saya</div>
+        </div>
+        <div class="card">
+          <div class="profile-hero">
+            <div class="profile-avatar-big" id="prof-av">S</div>
+            <div class="profile-name" id="prof-name">Loading...</div>
+            <div class="profile-id" id="prof-id">ID: ---</div>
+            <div class="profile-role"><span class="badge badge-blue">🎓 Siswa</span></div>
+          </div>
+          <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:16px">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+              <div style="padding:14px;background:rgba(59,91,219,0.05);border-radius:10px">
+                <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase">Email</div>
+                <div style="font-size:13px;font-weight:500;margin-top:4px" id="prof-email">---</div>
+              </div>
+              <div style="padding:14px;background:rgba(47,158,68,0.05);border-radius:10px">
+                <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase">Total Hadir</div>
+                <div style="font-size:20px;font-weight:800;color:var(--green);margin-top:4px" id="prof-hadir">0</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>📋</span> Riwayat Lengkap</div>
+          <div id="full-attendance-history">
+            <div class="empty"><div class="empty-icon">📋</div><div class="empty-text">Belum ada riwayat</div></div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- end content -->
+  </div><!-- end layout -->
+
+  <!-- Mobile Nav -->
+  <div class="mobile-nav">
+    <div class="mobile-nav-inner" id="mobile-nav-inner">
+      <!-- filled by JS -->
+    </div>
+  </div>
+</div>
+
+
+<!-- Watermark -->
+<div class="watermark" id="watermark-badge" style="display:none">
+  <div class="watermark-icon">🎯</div>
+  <div class="watermark-text">
+    <strong>ExtinsionIBT</strong>
+    Generating script by Claude
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toast-container"></div>
+
+<!-- ===== FIREBASE CONFIG ===== -->
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyCSsSPd6LSlPIB-qMVEMQKw7H43P5Padrs",
+  authDomain: "extinsionibt---barcode-system.firebaseapp.com",
+  databaseURL: "https://extinsionibt---barcode-system-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "extinsionibt---barcode-system",
+  storageBucket: "extinsionibt---barcode-system.firebasestorage.app",
+  messagingSenderId: "293524046809",
+  appId: "1:293524046809:web:0b24b2222c12e58e56cfc8",
+  measurementId: "G-4WSZTFL6ZQ"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.database();
+
+// ==========================================
+// STATE
+// ==========================================
+let currentUser = null;
+let currentRole = null;
+let currentUserData = null;
+let selectedAuthRole = 'admin';
+let antiBotCount = 0;
+let qrTimerInterval = null;
+let scannerStream = null;
+let scannerAnimFrame = null;
+let activeListeners = [];
+
+// ==========================================
+// TOAST
+// ==========================================
+function toast(msg, type='info') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  const icons = {success:'✅',error:'❌',info:'ℹ️'};
+  el.innerHTML = `<span>${icons[type]||'ℹ️'}</span><span>${msg}</span>`;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(()=>{ el.style.opacity='0'; el.style.transform='translateX(20px)'; el.style.transition='all 0.3s'; setTimeout(()=>el.remove(),300); }, 3000);
+}
+
+// ==========================================
+// AUTH
+// ==========================================
+function switchAuthTab(tab) {
+  document.querySelectorAll('.auth-tab').forEach((t,i)=>t.classList.toggle('active', (i===0 && tab==='signin')||(i===1 && tab==='signup')));
+  document.getElementById('signin-form').style.display = tab==='signin'?'block':'none';
+  document.getElementById('signup-form').style.display = tab==='signup'?'block':'none';
+  document.getElementById('auth-error').style.display='none';
+}
+
+function selectRole(role) {
+  selectedAuthRole = role;
+  document.getElementById('role-admin').classList.toggle('selected', role==='admin');
+  document.getElementById('role-student').classList.toggle('selected', role==='student');
+}
+
+function firebaseErr(code) {
+  const c = code || '';
+  if(c.includes('user-not-found'))          return '❌ Akun tidak ditemukan. Cek email atau daftar dulu.';
+  if(c.includes('wrong-password'))          return '🔑 Password salah. Coba lagi.';
+  if(c.includes('invalid-credential'))      return '🔑 Email atau password salah.';
+  if(c.includes('invalid-email'))           return '📧 Format email tidak valid.';
+  if(c.includes('weak-password'))           return '🔒 Password minimal 6 karakter.';
+  if(c.includes('too-many-requests'))       return '⏳ Terlalu banyak percobaan. Tunggu sebentar.';
+  if(c.includes('network-request-failed'))  return '🌐 Tidak ada koneksi internet.';
+  if(c.includes('user-disabled'))           return '🚫 Akun ini dinonaktifkan.';
+  return '⚠️ Terjadi kesalahan. Coba lagi.';
+}
+
+function switchAuthTab(tab) {
+  document.querySelectorAll('.auth-tab').forEach((t,i)=>t.classList.toggle('active',(i===0&&tab==='signin')||(i===1&&tab==='signup')));
+  document.getElementById('signin-form').style.display = tab==='signin'?'block':'none';
+  document.getElementById('signup-form').style.display = tab==='signup'?'block':'none';
+  document.getElementById('auth-error').style.display='none';
+}
+
+async function signIn() {
+  const email = document.getElementById('si-email').value.trim();
+  const pass  = document.getElementById('si-pass').value;
+  const errEl = document.getElementById('auth-error');
+  const btn   = event.currentTarget;
+  errEl.style.display='none';
+  if(!email||!pass){ errEl.textContent='Isi email dan password!'; errEl.style.display='block'; return; }
+  btn.disabled=true; btn.innerHTML='<span>⏳</span> Masuk...';
+  try {
+    await auth.signInWithEmailAndPassword(email, pass);
+  } catch(e) {
+    errEl.textContent = firebaseErr(e.code);
+    errEl.style.display='block';
+    btn.disabled=false; btn.innerHTML='<span>🔑</span> Masuk';
+  }
+}
+
+async function signUp() {
+  const name  = document.getElementById('su-name').value.trim();
+  const email = document.getElementById('su-email').value.trim();
+  const pass  = document.getElementById('su-pass').value;
+  const errEl = document.getElementById('auth-error');
+  const btn   = event.currentTarget;
+  errEl.style.display='none';
+  if(!name||!pass){ errEl.textContent='Isi nama dan password!'; errEl.style.display='block'; return; }
+  if(pass.length < 6){ errEl.textContent='Password minimal 6 karakter!'; errEl.style.display='block'; return; }
+
+  // Kalau email kosong, generate email dummy otomatis
+  const finalEmail = email || (name.toLowerCase().replace(/\s+/g,'') + '.' + Math.random().toString(36).substr(2,5) + '@qrattend.local');
+
+  btn.disabled=true; btn.innerHTML='<span>⏳</span> Mendaftar...';
+  try {
+    const cred = await auth.createUserWithEmailAndPassword(finalEmail, pass);
+    const uid  = cred.user.uid;
+    const studentId = 'STU-' + Math.random().toString(36).substr(2,8).toUpperCase();
+    const userData = {
+      name, email: finalEmail, role: selectedAuthRole,
+      studentId: selectedAuthRole==='student' ? studentId : null,
+      createdAt: Date.now()
+    };
+    await db.ref('users/'+uid).set(userData);
+    localStorage.setItem('qra_userdata_'+uid, JSON.stringify(userData));
+  } catch(e) {
+    errEl.textContent = firebaseErr(e.code);
+    errEl.style.display='block';
+    btn.disabled=false; btn.innerHTML='<span>✨</span> Daftar Sekarang';
+  }
+}
+
+auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{});
+
+auth.onAuthStateChanged(async (user) => {
+  if(user) {
+    currentUser = user;
+    try {
+      const snap = await db.ref('users/'+user.uid).once('value');
+      currentUserData = snap.val();
+      currentRole = currentUserData?.role || 'student';
+    } catch(e) {
+      // fallback dari localStorage jika DB gagal
+      const cached = localStorage.getItem('qra_userdata_'+user.uid);
+      if(cached) { currentUserData = JSON.parse(cached); currentRole = currentUserData.role || 'student'; }
+    }
+    // Simpan cache userdata
+    if(currentUserData) localStorage.setItem('qra_userdata_'+user.uid, JSON.stringify(currentUserData));
+
+    // Cek apakah sudah pernah lewati antibot di session ini
+    const passedAntibot = sessionStorage.getItem('qra_antibot');
+    if(passedAntibot === 'done') {
+      initApp(); // langsung masuk, skip antibot
+    } else {
+      showAntiBotPage();
+    }
+  } else {
+    sessionStorage.removeItem('qra_antibot');
+    showPage('auth-page');
+  }
+});
+
+async function logout() {
+  stopScanner();
+  clearActiveListeners();
+  sessionStorage.removeItem('qra_antibot');
+  if(currentUser) localStorage.removeItem('qra_userdata_'+currentUser.uid);
+  await auth.signOut();
+  antiBotCount = 0;
+  currentUser = null;
+  currentUserData = null;
+  currentRole = null;
+}
+
+// ==========================================
+// ANTI BOT
+// ==========================================
+function showAntiBotPage() {
+  antiBotCount = 0;
+  document.getElementById('ab-count').textContent = '0';
+  document.getElementById('ab-bar').style.width = '0%';
+  showPage('antibot-page');
+}
+
+function antiBotClick() {
+  if(antiBotCount >= 12) return;
+  antiBotCount++;
+  document.getElementById('ab-count').textContent = antiBotCount;
+  document.getElementById('ab-bar').style.width = (antiBotCount/12*100)+'%';
+  const btn = document.getElementById('ab-btn');
+  btn.classList.add('ripple');
+  setTimeout(()=>btn.classList.remove('ripple'),300);
+  if(antiBotCount >= 12) {
+    btn.disabled = true;
+    sessionStorage.setItem('qra_antibot', 'done');
+    setTimeout(initApp, 500);
+  }
+}
+
+// ==========================================
+// INIT APP
+// ==========================================
+function showPage(id) {
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function initApp() {
+  showPage('app-page');
+  document.getElementById('watermark-badge').style.display='flex';
+  buildNav();
+  updateTopbar();
+  if(currentRole==='admin') {
+    loadAdminData();
+    navigateTo('s-dashboard');
+  } else {
+    loadStudentData();
+    navigateTo('s-home');
+  }
+}
+
+function updateTopbar() {
+  const name = currentUserData?.name || currentUser?.email?.split('@')[0] || 'User';
+  document.getElementById('tb-name').textContent = name;
+  document.getElementById('tb-avatar').textContent = name[0].toUpperCase();
+  document.getElementById('tb-role').textContent = currentRole==='admin'?'Admin/Guru':'Siswa';
+}
+
+// ==========================================
+// NAVIGATION
+// ==========================================
+const adminNav = [
+  {id:'s-dashboard', icon:'📊', label:'Dashboard'},
+  {id:'s-createschool', icon:'🏫', label:'Buat Sekolah'},
+  {id:'s-createclass', icon:'🏢', label:'Buat Kelas'},
+  {id:'s-students', icon:'👥', label:'Kelola Siswa'},
+  {id:'s-qrgen', icon:'📷', label:'Generate QR'},
+  {id:'s-schoolkey', icon:'🔗', label:'School Key'},
+  {id:'s-report', icon:'📊', label:'Laporan'},
+  {id:'s-bugreport', icon:'🐛', label:'Bug Report'},
+];
+const studentNav = [
+  {id:'s-home', icon:'🏠', label:'Beranda'},
+  {id:'s-searchschool', icon:'🔍', label:'Cari Sekolah'},
+  {id:'s-joinschool', icon:'🔑', label:'Join Sekolah'},
+  {id:'s-classlist', icon:'🏢', label:'Kelas'},
+  {id:'s-scan', icon:'📷', label:'Scan QR'},
+  {id:'s-personalqr', icon:'🔁', label:'QR Saya'},
+  {id:'s-profile', icon:'👤', label:'Profil'},
+];
+
+function buildNav() {
+  const items = currentRole==='admin' ? adminNav : studentNav;
+  // Sidebar
+  const sidebar = document.getElementById('sidebar-nav');
+  sidebar.innerHTML = items.map(i=>`
+    <button class="nav-item" data-section="${i.id}" onclick="navigateTo('${i.id}')">
+      <span class="nav-icon">${i.icon}</span>${i.label}
+    </button>`).join('');
+  // Mobile
+  const mobileItems = items.slice(0,5);
+  document.getElementById('mobile-nav-inner').innerHTML = mobileItems.map(i=>`
+    <button class="mobile-nav-item" data-section="${i.id}" onclick="navigateTo('${i.id}')">
+      <span class="mn-icon">${i.icon}</span>
+      <span class="mn-label">${i.label}</span>
+    </button>`).join('');
+}
+
+function navigateTo(sectionId) {
+  document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
+  document.getElementById(sectionId)?.classList.add('active');
+  document.querySelectorAll('[data-section]').forEach(el=>{
+    el.classList.toggle('active', el.dataset.section===sectionId);
+  });
+  // Section-specific init
+  if(sectionId==='s-qrgen') loadClassesIntoSelect('qr-class-select');
+  if(sectionId==='s-createclass') loadSchoolsIntoSelect('class-school-select');
+  if(sectionId==='s-students') { loadClassesIntoSelect('stu-class-select'); loadStudents(); }
+  if(sectionId==='s-schoolkey') loadSchoolsIntoSelect('key-school-select');
+  if(sectionId==='s-report') { loadClassesIntoSelect('report-class-select'); loadReport(); }
+  if(sectionId==='s-profile') loadStudentProfile();
+  if(sectionId==='s-personalqr') generatePersonalQR();
+  if(sectionId==='s-classlist') loadStudentClasses();
+  if(sectionId==='s-scan' && !scannerStream) startScanner();
+  if(sectionId!=='s-scan') stopScanner();
+}
+
+// ==========================================
+// ADMIN - CREATE SCHOOL
+// ==========================================
+async function createSchool() {
+  const name = document.getElementById('school-name').value.trim();
+  const desc = document.getElementById('school-desc').value.trim();
+  if(!name) { toast('Masukkan nama sekolah!','error'); return; }
+  const isPublished = document.getElementById('publish-track').classList.contains('on');
+  const ref = db.ref('schools').push();
+  const schoolId = ref.key;
+  await ref.set({
+    id: schoolId, name, description: desc,
+    adminId: currentUser.uid, createdAt: Date.now(),
+    published: isPublished
+  });
+  document.getElementById('school-name').value='';
+  document.getElementById('school-desc').value='';
+  // reset toggle
+  publishState = false;
+  document.getElementById('publish-track').classList.remove('on');
+  document.getElementById('publish-label').textContent = 'Nonaktif — siswa tidak dapat menemukan sekolah ini';
+  document.getElementById('school-success').style.display='block';
+  setTimeout(()=>document.getElementById('school-success').style.display='none',3000);
+  toast('Sekolah "' + name + '" berhasil dibuat!','success');
+  loadMySchools();
+}
+
+function loadMySchools() {
+  const list = document.getElementById('my-schools-list');
+  list.innerHTML = '<div style="text-align:center;padding:24px"><div class="loading-spinner"></div><div style="font-size:12px;color:var(--text-muted);margin-top:8px">Memuat sekolah...</div></div>';
+
+  // Timeout fallback — jangan loading selamanya
+  const timeout = setTimeout(() => {
+    if(list.querySelector('.loading-spinner')) {
+      list.innerHTML='<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-text">Timeout. Periksa koneksi internet & Firebase Rules.</div></div>';
+    }
+  }, 8000);
+
+  db.ref('schools').once('value').then(snap => {
+    clearTimeout(timeout);
+    const all = snap.val();
+    if(!all) {
+      list.innerHTML='<div class="empty"><div class="empty-icon">🏫</div><div class="empty-text">Belum ada sekolah. Buat sekolah pertamamu!</div></div>';
+      return;
+    }
+    const mine = Object.values(all).filter(s => s.adminId === currentUser.uid);
+    if(!mine.length) {
+      list.innerHTML='<div class="empty"><div class="empty-icon">🏫</div><div class="empty-text">Belum ada sekolah. Buat sekolah pertamamu!</div></div>';
+      return;
+    }
+    list.innerHTML = mine.map(s=>`
+      <div class="list-item">
+        <div class="list-item-icon">🏫</div>
+        <div class="list-item-body">
+          <div class="list-item-title">${s.name}</div>
+          <div class="list-item-sub">${s.description||'Tidak ada deskripsi'}</div>
+          <div style="margin-top:5px">
+            <span class="badge ${s.published ? 'badge-green' : 'badge-red'}">${s.published ? '🌐 Dipublikasi' : '🔒 Private'}</span>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+          <span class="tag" style="font-family:monospace;font-size:10px">ID: ${s.id?.substr(-6)||'---'}</span>
+          <button class="btn btn-sm" style="font-size:11px;padding:4px 10px;background:${s.published?'var(--red-bg)':'var(--green-bg)'};color:${s.published?'var(--red)':'var(--green)'};border:none;border-radius:6px;cursor:pointer;font-family:inherit;font-weight:600" onclick="toggleSchoolPublish('${s.id}', ${!!s.published})">${s.published ? '🔒 Sembunyikan' : '🌐 Publikasikan'}</button>
+        </div>
+      </div>`).join('');
+  }).catch(err => {
+    clearTimeout(timeout);
+    console.error('loadMySchools error:', err);
+    list.innerHTML=`<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-text">Gagal: ${err.message}</div></div>`;
+    toast('Cek Firebase Rules! ' + err.message, 'error');
+  });
+}
+
+// ==========================================
+// ADMIN - CREATE CLASS
+// ==========================================
+async function createClass() {
+  const schoolId = document.getElementById('class-school-select').value;
+  const name = document.getElementById('class-name').value.trim();
+  const subject = document.getElementById('class-subject').value.trim();
+  if(!schoolId||!name) { toast('Pilih sekolah dan isi nama kelas!','error'); return; }
+  const ref = db.ref('classes').push();
+  await ref.set({
+    id: ref.key, name, subject, schoolId,
+    adminId: currentUser.uid, createdAt: Date.now()
+  });
+  document.getElementById('class-name').value='';
+  document.getElementById('class-subject').value='';
+  document.getElementById('class-success').style.display='block';
+  setTimeout(()=>document.getElementById('class-success').style.display='none',3000);
+  toast('Kelas berhasil dibuat!','success');
+  loadMyClasses();
+}
+
+function loadMyClasses() {
+  const list = document.getElementById('my-classes-list');
+  list.innerHTML = '<div style="text-align:center;padding:24px"><div class="loading-spinner"></div></div>';
+  db.ref('classes').once('value').then(snap => {
+    const all = snap.val();
+    if(!all) { list.innerHTML='<div class="empty"><div class="empty-icon">🏢</div><div class="empty-text">Belum ada kelas</div></div>'; return; }
+    const mine = Object.values(all).filter(c => c.adminId === currentUser.uid);
+    if(!mine.length) { list.innerHTML='<div class="empty"><div class="empty-icon">🏢</div><div class="empty-text">Belum ada kelas</div></div>'; return; }
+    list.innerHTML = mine.map(c=>`
+      <div class="list-item">
+        <div class="list-item-icon">🏢</div>
+        <div class="list-item-body">
+          <div class="list-item-title">${c.name}</div>
+          <div class="list-item-sub">${c.subject||'—'}</div>
+        </div>
+        <span class="badge badge-blue">${c.id?.substr(-6)}</span>
+      </div>`).join('');
+  }).catch(err => {
+    list.innerHTML='<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-text">Gagal memuat kelas</div></div>';
+    toast('Gagal muat kelas: ' + err.message, 'error');
+  });
+}
+
+// ==========================================
+// ADMIN - STUDENTS
+// ==========================================
+async function addStudent() {
+  const name = document.getElementById('stu-name').value.trim();
+  const classId = document.getElementById('stu-class-select').value;
+  if(!name||!classId) { toast('Isi nama dan pilih kelas!','error'); return; }
+  const studentId = 'STU-' + Math.random().toString(36).substr(2,8).toUpperCase();
+  const ref = db.ref('students').push();
+  await ref.set({
+    id: ref.key, name, classId, studentId,
+    adminId: currentUser.uid, createdAt: Date.now()
+  });
+  document.getElementById('stu-name').value='';
+  const msg = document.getElementById('student-success');
+  msg.textContent = `✅ Siswa ditambahkan! Student ID: ${studentId}`;
+  msg.style.display='block';
+  setTimeout(()=>msg.style.display='none',5000);
+  toast('Siswa berhasil ditambahkan!','success');
+  loadStudents();
+}
+
+function loadStudents() {
+  const list = document.getElementById('students-list');
+  list.innerHTML='<div style="text-align:center;padding:24px"><div class="loading-spinner"></div></div>';
+  db.ref('students').once('value').then(snap=>{
+    const all = snap.val();
+    if(!all) { list.innerHTML='<div class="empty"><div class="empty-icon">👥</div><div class="empty-text">Belum ada siswa</div></div>'; return; }
+    const mine = Object.values(all).filter(s => s.adminId === currentUser.uid);
+    if(!mine.length) { list.innerHTML='<div class="empty"><div class="empty-icon">👥</div><div class="empty-text">Belum ada siswa</div></div>'; return; }
+    list.innerHTML = mine.map(s=>`
+      <div class="list-item">
+        <div class="list-item-icon">👤</div>
+        <div class="list-item-body">
+          <div class="list-item-title">${s.name}</div>
+          <div class="list-item-sub" style="font-family:monospace">${s.studentId}</div>
+        </div>
+        <button class="btn btn-danger btn-sm" onclick="deleteStudent('${s.id}')">🗑</button>
+      </div>`).join('');
+  });
+}
+
+async function deleteStudent(id) {
+  if(!confirm('Hapus siswa ini?')) return;
+  await db.ref('students/'+id).remove();
+  toast('Siswa dihapus','info');
+  loadStudents();
+}
+
+// ==========================================
+// ADMIN - QR GENERATOR
+// ==========================================
+async function generateQR() {
+  const classId = document.getElementById('qr-class-select').value;
+  if(!classId) { toast('Pilih kelas terlebih dahulu!','error'); return; }
+  
+  const token = Math.random().toString(36).substr(2,16).toUpperCase();
+  const sessionId = 'QRS-' + Date.now();
+  const expiry = Date.now() + 10*60*1000; // 10 min
+
+  const qrData = JSON.stringify({ sessionId, classId, token, expiry });
+  
+  await db.ref('qr_sessions/'+sessionId).set({
+    sessionId, classId, token, expiry,
+    adminId: currentUser.uid,
+    createdAt: Date.now(), used: false
+  });
+
+  const container = document.getElementById('qr-canvas-container');
+  container.innerHTML = '';
+  new QRCode(container, {
+    text: qrData,
+    width: 240, height: 240,
+    correctLevel: QRCode.CorrectLevel.H
+  });
+
+  document.getElementById('qr-display').style.display='block';
+  document.getElementById('qr-session-info').textContent = `Class: ${classId.substr(-6)} | Token: ${token.substr(0,8)}...`;
+  
+  if(qrTimerInterval) clearInterval(qrTimerInterval);
+  startQRCountdown(expiry);
+  toast('QR berhasil digenerate! Valid 10 menit.','success');
+}
+
+function startQRCountdown(expiry) {
+  function update() {
+    const remaining = expiry - Date.now();
+    if(remaining <= 0) {
+      document.getElementById('qr-countdown').textContent = 'EXPIRED';
+      document.getElementById('qr-countdown').className = 'qr-timer urgent';
+      clearInterval(qrTimerInterval);
+      return;
+    }
+    const mins = Math.floor(remaining/60000);
+    const secs = Math.floor((remaining%60000)/1000);
+    const str = `${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
+    const el = document.getElementById('qr-countdown');
+    el.textContent = str;
+    el.className = remaining < 60000 ? 'qr-timer urgent' : 'qr-timer';
+  }
+  update();
+  qrTimerInterval = setInterval(update, 1000);
+}
+
+// ==========================================
+// ADMIN - SCHOOL KEY
+// ==========================================
+async function generateSchoolKey() {
+  const schoolId = document.getElementById('key-school-select').value;
+  if(!schoolId) { toast('Pilih sekolah!','error'); return; }
+  
+  const key = Math.random().toString(36).substr(2,6).toUpperCase();
+  await db.ref('schools/'+schoolId+'/accessKey').set(key);
+  
+  document.getElementById('key-value').textContent = key;
+  document.getElementById('key-display').style.display='block';
+  toast('Key berhasil digenerate!','success');
+}
+
+function copyKey() {
+  const key = document.getElementById('key-value').textContent;
+  navigator.clipboard.writeText(key).then(()=>toast('Key disalin!','success'));
+}
+
+// ==========================================
+// ADMIN - REPORT
+// ==========================================
+function loadReport() {
+  db.ref('attendance').once('value').then(snap=>{
+    const all = snap.val();
+    const tbody = document.getElementById('report-tbody');
+    if(!all) { tbody.innerHTML='<tr><td colspan="5"><div class="empty"><div class="empty-icon">📊</div><div class="empty-text">Belum ada data</div></div></td></tr>'; return; }
+    const data = Object.fromEntries(Object.entries(all).filter(([k,v])=>v.adminId===currentUser.uid));
+    if(!Object.keys(data).length) { tbody.innerHTML='<tr><td colspan="5"><div class="empty"><div class="empty-icon">📊</div><div class="empty-text">Belum ada data</div></div></td></tr>'; return; }
+    const rows = Object.values(data).sort((a,b)=>b.timestamp-a.timestamp);
+    tbody.innerHTML = rows.map(r=>{
+      const d = new Date(r.timestamp);
+      const statusBadge = r.status==='hadir'?'badge-green':r.status==='late'?'badge-yellow':'badge-red';
+      return `<tr>
+        <td><strong>${r.studentName||r.studentId}</strong></td>
+        <td>${r.classId?.substr(-8)||'---'}</td>
+        <td>${d.toLocaleDateString('id-ID')}</td>
+        <td>${d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}</td>
+        <td><span class="badge ${statusBadge}">${r.status}</span></td>
+      </tr>`;
+    }).join('');
+  });
+}
+
+function exportCSV() {
+  const table = document.getElementById('report-tbody');
+  const rows = [['Nama','Kelas','Tanggal','Waktu','Status']];
+  table.querySelectorAll('tr').forEach(tr=>{
+    const tds = tr.querySelectorAll('td');
+    if(tds.length===5) rows.push(Array.from(tds).map(td=>td.textContent.trim()));
+  });
+  const csv = rows.map(r=>r.join(',')).join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `attendance_${new Date().toISOString().substr(0,10)}.csv`;
+  a.click();
+  toast('CSV berhasil diexport!','success');
+}
+
+// ==========================================
+// ADMIN - LIVE ATTENDANCE DASHBOARD
+// ==========================================
+function loadLiveAttendance() {
+  db.ref('attendance').on('value', snap=>{
+    const all = snap.val();
+    const data = all ? Object.fromEntries(Object.entries(all).filter(([k,v])=>v.adminId===currentUser.uid)) : null;
+    let hadir=0, absent=0, late=0;
+    const list = document.getElementById('live-attendance-list');
+    if(!data) {
+      list.innerHTML='<div class="empty"><div class="empty-icon">📋</div><div class="empty-text">Belum ada data absensi</div></div>';
+      document.getElementById('stat-hadir').textContent=0;
+      document.getElementById('stat-absent').textContent=0;
+      document.getElementById('stat-late').textContent=0;
+      return;
+    }
+    const rows = Object.values(data).sort((a,b)=>b.timestamp-a.timestamp);
+    rows.forEach(r=>{ if(r.status==='hadir')hadir++; else if(r.status==='late')late++; else absent++; });
+    document.getElementById('stat-hadir').textContent=hadir;
+    document.getElementById('stat-absent').textContent=absent;
+    document.getElementById('stat-late').textContent=late;
+
+    list.innerHTML = `<div style="overflow-x:auto"><table class="attend-table">
+      <thead><tr><th>Nama</th><th>Waktu</th><th>Status</th></tr></thead>
+      <tbody>${rows.slice(0,20).map(r=>{
+        const badge = r.status==='hadir'?'badge-green':r.status==='late'?'badge-yellow':'badge-red';
+        const d = new Date(r.timestamp);
+        return `<tr><td><strong>${r.studentName||r.studentId}</strong></td>
+          <td>${d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}</td>
+          <td><span class="badge ${badge}">${r.status}</span></td></tr>`;
+      }).join('')}</tbody></table></div>`;
+  });
+}
+
+// ==========================================
+// ADMIN - BUG REPORT
+// ==========================================
+async function sendBugReport() {
+  const title = document.getElementById('bug-title').value.trim();
+  const desc = document.getElementById('bug-desc').value.trim();
+  const webhook = document.getElementById('bug-webhook').value.trim();
+  if(!title||!desc) { toast('Isi judul dan deskripsi!','error'); return; }
+
+  const report = {
+    title, description: desc,
+    userId: currentUser.uid,
+    userEmail: currentUser.email,
+    timestamp: Date.now(),
+    userAgent: navigator.userAgent
+  };
+
+  await db.ref('bug_reports').push(report);
+
+  // Discord webhook
+  if(webhook) {
+    try {
+      await fetch(webhook, {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          username:'QR Attendance Bug Report',
+          embeds:[{
+            title:'🐛 Bug Report: '+title,
+            description: desc,
+            color:16711680,
+            fields:[
+              {name:'👤 User',value:currentUser.email,inline:true},
+              {name:'⏰ Time',value:new Date().toISOString(),inline:true}
+            ]
+          }]
+        })
+      });
+    } catch(e) { console.log('Webhook error',e); }
+  }
+
+  document.getElementById('bug-title').value='';
+  document.getElementById('bug-desc').value='';
+  document.getElementById('bug-success').style.display='block';
+  setTimeout(()=>document.getElementById('bug-success').style.display='none',3000);
+  toast('Bug report terkirim!','success');
+}
+
+// ==========================================
+// LOAD HELPERS
+// ==========================================
+async function loadSchoolsIntoSelect(selectId) {
+  const snap = await db.ref('schools').once('value');
+  const all = snap.val();
+  const select = document.getElementById(selectId);
+  const current = select.value;
+  select.innerHTML='<option value="">-- Pilih Sekolah --</option>';
+  if(all) {
+    Object.values(all)
+      .filter(s => s.adminId === currentUser.uid)
+      .forEach(s=>{ const o=document.createElement('option'); o.value=s.id; o.textContent=s.name; select.appendChild(o); });
+  }
+  if(current) select.value=current;
+}
+
+async function loadClassesIntoSelect(selectId) {
+  const snap = await db.ref('classes').once('value');
+  const all = snap.val();
+  const select = document.getElementById(selectId);
+  const current = select.value;
+  select.innerHTML='<option value="">-- Semua Kelas --</option>';
+  if(all) {
+    Object.values(all)
+      .filter(c => c.adminId === currentUser.uid)
+      .forEach(c=>{ const o=document.createElement('option'); o.value=c.id; o.textContent=c.name+(c.subject?' - '+c.subject:''); select.appendChild(o); });
+  }
+  if(current) select.value=current;
+}
+
+function loadAdminData() {
+  loadMySchools();
+  loadMyClasses();
+  loadLiveAttendance();
+}
+
+// ==========================================
+// STUDENT - LOAD DATA
+// ==========================================
+async function loadStudentData() {
+  const ud = currentUserData;
+  if(!ud) return;
+  // Profile
+  ['stu-av','prof-av'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=(ud.name||'S')[0].toUpperCase(); });
+  ['stu-pname','prof-name'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=ud.name||'—'; });
+  ['stu-pid','prof-id'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent='ID: '+(ud.studentId||'—'); });
+  const em = document.getElementById('prof-email'); if(em) em.textContent=ud.email||'—';
+  loadStudentAttendance();
+  loadJoinedSchools();
+}
+
+function loadStudentAttendance() {
+  db.ref('attendance').on('value', snap=>{
+    const all = snap.val();
+    const data = all ? Object.fromEntries(Object.entries(all).filter(([k,v])=>v.studentUid===currentUser.uid)) : null;
+    const recentEl = document.getElementById('stu-recent-attendance');
+    const fullEl = document.getElementById('full-attendance-history');
+    const profHadir = document.getElementById('prof-hadir');
+    
+    if(!data) {
+      const empty='<div class="empty"><div class="empty-icon">📋</div><div class="empty-text">Belum ada riwayat</div></div>';
+      if(recentEl) recentEl.innerHTML=empty;
+      if(fullEl) fullEl.innerHTML=empty;
+      if(profHadir) profHadir.textContent='0';
+      return;
+    }
+    
+    const rows = Object.values(data).sort((a,b)=>b.timestamp-a.timestamp);
+    let hadirCount = rows.filter(r=>r.status==='hadir').length;
+    if(profHadir) profHadir.textContent=hadirCount;
+    
+    const renderRows = (arr) => arr.map(r=>{
+      const badge = r.status==='hadir'?'badge-green':r.status==='late'?'badge-yellow':'badge-red';
+      const d = new Date(r.timestamp);
+      return `<div class="list-item">
+        <div class="list-item-icon">${r.status==='hadir'?'✅':r.status==='late'?'⏰':'❌'}</div>
+        <div class="list-item-body">
+          <div class="list-item-title">${d.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long'})}</div>
+          <div class="list-item-sub">${d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}</div>
+        </div>
+        <span class="badge ${badge}">${r.status}</span>
+      </div>`;
+    }).join('');
+    
+    if(recentEl) recentEl.innerHTML=renderRows(rows.slice(0,3));
+    if(fullEl) fullEl.innerHTML=renderRows(rows);
+  });
+}
+
+function loadStudentProfile() {
+  loadStudentAttendance();
+}
+
+// ==========================================
+// STUDENT - SEARCH SCHOOL
+// ==========================================
+async function searchSchool() {
+  const q = document.getElementById('search-school-input').value.trim().toLowerCase();
+  if(!q) return;
+  const snap = await db.ref('schools').once('value');
+  const data = snap.val();
+  const results = document.getElementById('search-results');
+  if(!data) { results.innerHTML='<div class="empty"><div class="empty-icon">🔍</div><div class="empty-text">Tidak ada sekolah ditemukan</div></div>'; return; }
+  const matched = Object.values(data).filter(s=>s.name.toLowerCase().includes(q));
+  if(!matched.length) { results.innerHTML='<div class="empty"><div class="empty-icon">🔍</div><div class="empty-text">Tidak ada sekolah ditemukan</div></div>'; return; }
+  results.innerHTML = matched.map(s=>`
+    <div class="card" style="margin-bottom:12px">
+      <div style="display:flex;align-items:center;gap:14px">
+        <div style="font-size:32px">🏫</div>
+        <div style="flex:1">
+          <div style="font-weight:700">${s.name}</div>
+          <div style="font-size:12px;color:var(--text-muted)">${s.description||'—'}</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="navigateTo('s-joinschool')">Join →</button>
+      </div>
+    </div>`).join('');
+}
+
+// ==========================================
+// STUDENT - JOIN SCHOOL
+// ==========================================
+async function joinSchool() {
+  const key = document.getElementById('join-key-input').value.trim().toUpperCase();
+  const errEl = document.getElementById('join-error');
+  const sucEl = document.getElementById('join-success');
+  errEl.style.display='none'; sucEl.style.display='none';
+  if(key.length!==6) { errEl.textContent='Key harus 6 karakter!'; errEl.style.display='block'; return; }
+
+  const snap = await db.ref('schools').once('value');
+  const data = snap.val();
+  if(!data) { errEl.textContent='Sekolah tidak ditemukan!'; errEl.style.display='block'; return; }
+  
+  let found = null;
+  Object.values(data).forEach(s=>{ if(s.accessKey===key) found=s; });
+  
+  if(!found) { errEl.textContent='Key tidak valid!'; errEl.style.display='block'; return; }
+
+  // Join
+  await db.ref(`users/${currentUser.uid}/joinedSchools/${found.id}`).set({
+    schoolId: found.id, schoolName: found.name, joinedAt: Date.now()
+  });
+
+  document.getElementById('join-key-input').value='';
+  sucEl.textContent=`✅ Berhasil bergabung ke ${found.name}!`;
+  sucEl.style.display='block';
+  setTimeout(()=>sucEl.style.display='none',4000);
+  toast(`Bergabung ke ${found.name}!`,'success');
+  loadJoinedSchools();
+}
+
+function loadJoinedSchools() {
+  const ref = db.ref(`users/${currentUser.uid}/joinedSchools`);
+  ref.on('value', snap=>{
+    const data = snap.val();
+    const list = document.getElementById('my-joined-schools');
+    if(!list) return;
+    if(!data) { list.innerHTML='<div class="empty"><div class="empty-icon">🏫</div><div class="empty-text">Belum bergabung sekolah apapun</div></div>'; return; }
+    list.innerHTML = Object.values(data).map(s=>`
+      <div class="list-item">
+        <div class="list-item-icon">🏫</div>
+        <div class="list-item-body">
+          <div class="list-item-title">${s.schoolName}</div>
+          <div class="list-item-sub">Bergabung ${new Date(s.joinedAt).toLocaleDateString('id-ID')}</div>
+        </div>
+        <span class="badge badge-green">Aktif</span>
+      </div>`).join('');
+  });
+}
+
+async function loadStudentClasses() {
+  const snap = await db.ref(`users/${currentUser.uid}/joinedSchools`).once('value');
+  const joinedData = snap.val();
+  const list = document.getElementById('student-classes-list');
+  if(!joinedData) { list.innerHTML='<div class="empty"><div class="empty-icon">🏢</div><div class="empty-text">Bergabung ke sekolah terlebih dahulu</div></div>'; return; }
+
+  const schoolIds = Object.keys(joinedData);
+  let allClasses = [];
+  for(const sid of schoolIds) {
+    const cSnap = await db.ref('classes').once('value');
+    const cAll = cSnap.val();
+    if(cAll) {
+      const filtered = Object.values(cAll).filter(c => c.schoolId === sid);
+      allClasses = allClasses.concat(filtered);
+    }
+  }
+
+  if(!allClasses.length) { list.innerHTML='<div class="empty"><div class="empty-icon">🏢</div><div class="empty-text">Belum ada kelas di sekolahmu</div></div>'; return; }
+
+  list.innerHTML = allClasses.map(c=>`
+    <div class="card" style="margin-bottom:12px;cursor:pointer" onclick="navigateTo('s-scan')">
+      <div style="display:flex;align-items:center;gap:14px">
+        <div style="font-size:32px">🏢</div>
+        <div style="flex:1">
+          <div style="font-weight:700">${c.name}</div>
+          <div style="font-size:12px;color:var(--text-muted)">${c.subject||'—'}</div>
+        </div>
+        <button class="btn btn-primary btn-sm">📷 Scan</button>
+      </div>
+    </div>`).join('');
+}
+
+// ==========================================
+// SCANNER
+// ==========================================
+async function startScanner() {
+  const video = document.getElementById('scanner-video');
+  document.getElementById('scan-result').className='scan-result';
+  try {
+    scannerStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width:640, height:640 }
+    });
+    video.srcObject = scannerStream;
+    video.play();
+    scanQRLoop();
+  } catch(e) {
+    toast('Akses kamera ditolak! Izinkan kamera di browser.','error');
+  }
+}
+
+function stopScanner() {
+  if(scannerStream) {
+    scannerStream.getTracks().forEach(t=>t.stop());
+    scannerStream = null;
+  }
+  if(scannerAnimFrame) { cancelAnimationFrame(scannerAnimFrame); scannerAnimFrame=null; }
+}
+
+function scanQRLoop() {
+  const video = document.getElementById('scanner-video');
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+
+  function loop() {
+    if(!scannerStream) return;
+    if(video.readyState === video.HAVE_ENOUGH_DATA) {
+      canvas.width=video.videoWidth; canvas.height=video.videoHeight;
+      ctx.drawImage(video,0,0,canvas.width,canvas.height);
+      const imgData = ctx.getImageData(0,0,canvas.width,canvas.height);
+      const code = jsQR(imgData.data, imgData.width, imgData.height);
+      if(code) {
+        processQRScan(code.data);
+        return;
+      }
+    }
+    scannerAnimFrame = requestAnimationFrame(loop);
+  }
+  scannerAnimFrame = requestAnimationFrame(loop);
+}
+
+async function processQRScan(data) {
+  stopScanner();
+  const resultEl = document.getElementById('scan-result');
+  const iconEl = document.getElementById('scan-icon');
+  const msgEl = document.getElementById('scan-msg');
+  
+  try {
+    const parsed = JSON.parse(data);
+    const { sessionId, classId, token, expiry } = parsed;
+
+    // Check expiry
+    if(Date.now() > expiry) {
+      iconEl.textContent='⏰';
+      msgEl.textContent='QR sudah expired! Minta QR baru dari guru.';
+      resultEl.className='scan-result error';
+      toast('QR expired!','error');
+      return;
+    }
+
+    // Check session valid
+    const sessionSnap = await db.ref('qr_sessions/'+sessionId).once('value');
+    const session = sessionSnap.val();
+    if(!session || session.token!==token) {
+      iconEl.textContent='❌';
+      msgEl.textContent='QR tidak valid!';
+      resultEl.className='scan-result error';
+      toast('QR tidak valid!','error');
+      return;
+    }
+
+    // Check double scan - scan all attendance and filter client-side
+    const existSnap = await db.ref('attendance').once('value');
+    const allAtt = existSnap.val();
+    const alreadyScanned = allAtt && Object.values(allAtt).some(a => a.studentUid === currentUser.uid && a.sessionId === sessionId);
+    if(alreadyScanned) {
+      iconEl.textContent='⚠️';
+      msgEl.textContent='Kamu sudah absen di sesi ini!';
+      resultEl.className='scan-result error';
+      return;
+    }
+
+    // Determine status
+    const createdAt = session.createdAt;
+    const elapsed = Date.now() - createdAt;
+    const status = elapsed < 5*60*1000 ? 'hadir' : 'late';
+
+    // Save attendance
+    const attRef = db.ref('attendance').push();
+    await attRef.set({
+      id: attRef.key,
+      sessionId, classId,
+      studentUid: currentUser.uid,
+      studentId: currentUserData?.studentId,
+      studentName: currentUserData?.name,
+      studentUid_sessionId: currentUser.uid+'_'+sessionId,
+      status, timestamp: Date.now(),
+      adminId: session.adminId,
+      deviceFingerprint: navigator.userAgent.substr(0,100)
+    });
+
+    iconEl.textContent='✅';
+    msgEl.textContent=`Absensi berhasil! Status: ${status.toUpperCase()}`;
+    resultEl.className='scan-result success';
+    toast(`Absensi berhasil! ${status}`,'success');
+
+    // Discord notify
+    sendDiscordWebhook('attendance_scan', {
+      user: currentUserData?.name,
+      status, classId
+    });
+
+  } catch(e) {
+    iconEl.textContent='❌';
+    msgEl.textContent='Data QR tidak valid!';
+    resultEl.className='scan-result error';
+    toast('QR error!','error');
+  }
+}
+
+// ==========================================
+// PERSONAL QR
+// ==========================================
+function generatePersonalQR() {
+  const container = document.getElementById('personal-qr-container');
+  container.innerHTML='';
+  const qrData = JSON.stringify({
+    type:'student',
+    studentId: currentUserData?.studentId,
+    uid: currentUser.uid,
+    name: currentUserData?.name
+  });
+  new QRCode(container, { text: qrData, width:200, height:200, correctLevel: QRCode.CorrectLevel.H });
+  document.getElementById('personal-qr-id').textContent = currentUserData?.studentId || '---';
+}
+
+// ==========================================
+// DISCORD WEBHOOK
+// ==========================================
+async function sendDiscordWebhook(action, data) {
+  // Get webhook from admin settings if stored
+  // This is optional - only fires if webhook is configured
+  const snap = await db.ref('settings/discordWebhook').once('value');
+  const webhook = snap.val();
+  if(!webhook) return;
+  try {
+    await fetch(webhook, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        username: 'QR Attendance System',
+        embeds:[{
+          title: `📋 ${action}`,
+          color: 3447003,
+          fields: Object.entries(data).map(([k,v])=>({name:k,value:String(v),inline:true})),
+          timestamp: new Date().toISOString()
+        }]
+      })
+    });
+  } catch(e){}
+}
+
+
+// ==========================================
+// PUBLISH TOGGLE
+// ==========================================
+let publishState = false;
+function togglePublish() {
+  publishState = !publishState;
+  const track = document.getElementById('publish-track');
+  const label = document.getElementById('publish-label');
+  track.classList.toggle('on', publishState);
+  label.textContent = publishState
+    ? 'Aktif — siswa dapat menemukan dan bergabung ke sekolah ini'
+    : 'Nonaktif — siswa tidak dapat menemukan sekolah ini';
+}
+
+async function toggleSchoolPublish(schoolId, currentlyPublished) {
+  const newState = !currentlyPublished;
+  await db.ref('schools/' + schoolId + '/published').set(newState);
+  toast(newState ? '🌐 Sekolah dipublikasikan!' : '🔒 Sekolah disembunyikan', 'info');
+}
+
+// ==========================================
+// CLEANUP
+// ==========================================
+function clearActiveListeners() {
+  // Firebase listeners auto-detach on sign out
+  if(qrTimerInterval) clearInterval(qrTimerInterval);
+  stopScanner();
+}
+
+// ==========================================
+// KEYBOARD SHORTCUTS
+// ==========================================
+document.addEventListener('keydown', e=>{
+  if(e.key==='Enter' && document.getElementById('auth-page').classList.contains('active')) {
+    if(document.getElementById('signin-form').style.display!=='none') signIn();
+  }
+});
+</script>
+</body>
+</html>
