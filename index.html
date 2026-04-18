@@ -1414,7 +1414,6 @@ async function signUp() {
       createdAt: Date.now()
     };
     await db.ref('users/'+uid).set(userData);
-    localStorage.setItem('qra_userdata_'+uid, JSON.stringify(userData));
   } catch(e) {
     errEl.textContent = firebaseErr(e.code);
     errEl.style.display='block';
@@ -1422,32 +1421,47 @@ async function signUp() {
   }
 }
 
+// Paksa session bertahan selamanya sampai user logout sendiri
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{});
+
+// Flag supaya onAuthStateChanged tidak dipanggil ulang saat sudah di app
+let appInitialized = false;
 
 auth.onAuthStateChanged(async (user) => {
   if(user) {
     currentUser = user;
+
+    // Selalu ambil dari Firebase — jangan andalkan localStorage
+    // supaya data konsisten di semua device/browser
     try {
       const snap = await db.ref('users/'+user.uid).once('value');
       currentUserData = snap.val();
       currentRole = currentUserData?.role || 'student';
     } catch(e) {
-      // fallback dari localStorage jika DB gagal
-      const cached = localStorage.getItem('qra_userdata_'+user.uid);
-      if(cached) { currentUserData = JSON.parse(cached); currentRole = currentUserData.role || 'student'; }
+      console.warn('Gagal baca userdata dari DB:', e.message);
+      currentRole = 'student';
     }
-    // Simpan cache userdata
-    if(currentUserData) localStorage.setItem('qra_userdata_'+user.uid, JSON.stringify(currentUserData));
 
-    // Cek apakah sudah pernah lewati antibot di session ini
-    const passedAntibot = sessionStorage.getItem('qra_antibot');
-    if(passedAntibot === 'done') {
-      initApp(); // langsung masuk, skip antibot
+    if(!currentUserData) {
+      // Akun ada di Auth tapi tidak ada di DB — logout paksa
+      await auth.signOut();
+      return;
+    }
+
+    if(appInitialized) return; // sudah di app, jangan re-init
+    appInitialized = true;
+
+    // Antibot: pakai sessionStorage supaya hanya sekali per tab
+    // tapi kalau sudah pernah login sebelumnya (tab baru/refresh) skip antibot
+    const passedBefore = sessionStorage.getItem('qra_antibot_' + user.uid);
+    if(passedBefore === 'done') {
+      initApp();
     } else {
       showAntiBotPage();
     }
   } else {
-    sessionStorage.removeItem('qra_antibot');
+    appInitialized = false;
+    sessionStorage.removeItem('qra_antibot_' + (currentUser?.uid || ''));
     showPage('auth-page');
   }
 });
@@ -1455,10 +1469,10 @@ auth.onAuthStateChanged(async (user) => {
 async function logout() {
   stopScanner();
   clearActiveListeners();
-  sessionStorage.removeItem('qra_antibot');
-  if(currentUser) localStorage.removeItem('qra_userdata_'+currentUser.uid);
+  if(currentUser) sessionStorage.removeItem('qra_antibot_' + currentUser.uid);
   await auth.signOut();
   antiBotCount = 0;
+  appInitialized = false;
   currentUser = null;
   currentUserData = null;
   currentRole = null;
@@ -1484,7 +1498,8 @@ function antiBotClick() {
   setTimeout(()=>btn.classList.remove('ripple'),300);
   if(antiBotCount >= 12) {
     btn.disabled = true;
-    sessionStorage.setItem('qra_antibot', 'done');
+    // Simpan per-user supaya tidak perlu antibot lagi saat refresh/buka tab baru
+    if(currentUser) sessionStorage.setItem('qra_antibot_' + currentUser.uid, 'done');
     setTimeout(initApp, 500);
   }
 }
